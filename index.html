@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>الخرائط الجيولوجية - إعداد: م. إسماعيل سيد</title>
+    
+    <!-- Tailwind CSS with Dark Mode Config -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        dark: {
+                            bg: '#0f172a',
+                            card: '#1e293b',
+                            text: '#f1f5f9',
+                            muted: '#94a3b8'
+                        }
+                    },
+                    fontFamily: {
+                        cairo: ['Cairo', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            transition: background-color 0.3s, color 0.3s;
+        }
+        
+        /* Smooth Transitions */
+        .transition-all-300 {
+            transition: all 0.3s ease-in-out;
+        }
+
+        .canvas-container {
+            width: 100%;
+            height: 400px;
+            background: #e5e7eb;
+            border-radius: 1rem;
+            overflow: hidden;
+            position: relative;
+            box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.06);
+        }
+
+        .dark .canvas-container {
+            background: #0f172a;
+            border-color: #334155;
+        }
+        
+        /* Scrollbar Styling */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #475569;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        /* Animations */
+        .animate-fade-up {
+            animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            opacity: 0;
+            transform: translateY(20px);
+        }
+
+        @keyframes fadeUp {
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .animate-pop {
+            animation: pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes pop {
+            0% { transform: scale(0.9); }
+            100% { transform: scale(1); }
+        }
+        
+        .contour-line {
+            fill: none;
+            stroke: #334155;
+            stroke-width: 1.5;
+        }
+        .dark .contour-line {
+            stroke: #94a3b8;
+        }
+
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background-color: #f00;
+            animation: fall linear forwards;
+        }
+        @keyframes fall {
+            to { transform: translateY(100vh) rotate(720deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900 dark:bg-dark-bg dark:text-dark-text selection:bg-blue-200 dark:selection:bg-blue-900">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Icons ---
+        const Icons = {
+            Map: () => <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 7m0 13V7m0 0L9 7"></path></svg>,
+            Mountain: () => <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>,
+            Tool: () => <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>,
+            Book: () => <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>,
+            Check: () => <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>,
+            Moon: () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>,
+            Sun: () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>,
+            Heart: () => <svg className="w-5 h-5 text-red-500 animate-pulse" fill="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path></svg>,
+            Scale: () => <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg>
+        };
+
+        // --- Data Content ---
+        const toolsData = [
+            { name: "الخريطة", desc: "الورقة التي يتم الرسم عليها وتمثل الأبعاد.", icon: "🗺️" },
+            { name: "قلم رصاص", desc: "للرسم المبدئي (يفضل H2 أو HB).", icon: "✏️" },
+            { name: "أستيكة (ممحاة)", desc: "لتعديل الأخطاء والحفاظ على نظافة الخريطة.", icon: "🧼" },
+            { name: "مسطرة شفافة", desc: "قياس 30 سم لتحديد المسافات بدقة.", icon: "📏" },
+            { name: "ألوان خشبية", desc: "لتلوين الطبقات والظواهر الجيولوجية.", icon: "🎨" },
+            { name: "ورق رسم بياني", desc: "لعمل القطاعات التضاريسية (البروفايل).", icon: "📉" },
+            { name: "آلة حاسبة", desc: "لحساب مقاييس الرسم والميول.", icon: "🔢" }
+        ];
+
+        const shapesInfo = {
+            hill: {
+                title: "التل المخروطي (Hill)",
+                desc: "يظهر على شكل خطوط كنتور دائرية مغلقة، تزداد قيمتها كلما اتجهنا نحو المركز.",
+                details: "دوائر متحدة المركز، القيم تزداد للداخل.",
+                terrainType: "hill"
+            },
+            basin: {
+                title: "الحوض (Basin)",
+                desc: "يشبه التل في الشكل الدائري، لكن قيم خطوط الكنتور تقل كلما اتجهنا للداخل.",
+                details: "يرمز له بشرط صغيرة عمودية تشير للداخل.",
+                terrainType: "basin"
+            },
+            plateau: {
+                title: "الهضبة (Plateau)",
+                desc: "منطقة مرتفعة واسعة ومستوية السطح.",
+                details: "خطوط كنتور متباعدة جداً في المركز ومتقاربة عند الحواف.",
+                terrainType: "plateau"
+            },
+            saddle: {
+                title: "السرج (Saddle)",
+                desc: "منطقة منخفضة بين قمتين (تلين).",
+                details: "منطقة خالية نسبياً بين مجموعتين من الدوائر المغلقة.",
+                terrainType: "saddle"
+            },
+            valley: {
+                title: "الوادى (Valley)",
+                desc: "مجرى مائي أو منخفض طولي.",
+                details: "خطوط كنتور على شكل حرف V يشير رأسه نحو المنبع.",
+                terrainType: "valley"
+            }
+        };
+
+        const quizQuestions = [
+            {
+                q: "خطوط الكنتور هي خطوط وهمية تصل بين النقاط المتساوية في .... ؟",
+                options: ["الضغط الجوي", "درجة الحرارة", "الارتفاع عن سطح البحر", "المسافة الأفقية"],
+                correct: 2
+            },
+            {
+                q: "تقارب خطوط الكنتور بشدة في منطقة ما يدل على أن الانحدار .... ؟",
+                options: ["شديد (جرف)", "خفيف (سهل)", "منبسط (هضبة)", "غير موجود"],
+                correct: 0
+            },
+            {
+                q: "ما هو الشكل التضاريسي الذي تزداد فيه قيم الكنتور للداخل؟",
+                options: ["الحوض", "التل", "السرج", "الوادى"],
+                correct: 1
+            },
+            {
+                q: "يرمز للحوض (Basin) في الخريطة الكنتورية بـ .... ؟",
+                options: ["أسهم للخارج", "شرط صغيرة تشير للداخل", "خطوط متقاطعة", "دوائر ملونة"],
+                correct: 1
+            },
+            {
+                q: "في الوادي (Valley)، تشير رأس حرف V لخطوط الكنتور نحو .... ؟",
+                options: ["المصب (الأقل ارتفاعاً)", "المنبع (الأعلى ارتفاعاً)", "الشرق", "الغرب"],
+                correct: 1
+            }
+        ];
+
+        // --- Confetti Component ---
+        const Confetti = () => {
+            const [particles, setParticles] = useState([]);
+
+            useEffect(() => {
+                const colors = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7'];
+                const newParticles = Array.from({ length: 50 }).map((_, i) => ({
+                    id: i,
+                    left: Math.random() * 100 + '%',
+                    bg: colors[Math.floor(Math.random() * colors.length)],
+                    duration: Math.random() * 2 + 1 + 's',
+                    delay: Math.random() * 1 + 's'
+                }));
+                setParticles(newParticles);
+            }, []);
+
+            return (
+                <div className="fixed inset-0 pointer-events-none z-50 overflow-hidden">
+                    {particles.map(p => (
+                        <div key={p.id} className="confetti" style={{
+                            left: p.left,
+                            backgroundColor: p.bg,
+                            animationDuration: p.duration,
+                            animationDelay: p.delay,
+                            top: '-10px'
+                        }}/>
+                    ))}
+                </div>
+            );
+        };
+
+        // --- Scale Calculator Component ---
+        const ScaleCalculator = () => {
+            const [scaleRatio, setScaleRatio] = useState(100000);
+            const [mapDist, setMapDist] = useState(1);
+            
+            const realDistMeters = Math.max(0, mapDist) * (Math.max(1, scaleRatio) / 100);
+            const realDistKm = realDistMeters / 1000;
+
+            return (
+                <div className="bg-white dark:bg-dark-card p-6 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700 animate-fade-up">
+                    <h3 className="text-xl font-bold text-blue-900 dark:text-blue-400 mb-4 flex items-center gap-2">
+                        <span className="text-2xl">🧮</span> حاسبة مقياس الرسم
+                    </h3>
+                    
+                    <div className="grid md:grid-cols-2 gap-6">
+                        <div className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">مقياس الرسم (1 : س)</label>
+                                <div className="flex items-center gap-2 ltr">
+                                    <span className="font-bold text-gray-500 dark:text-gray-400">1 :</span>
+                                    <input 
+                                        type="number" 
+                                        min="1"
+                                        value={scaleRatio}
+                                        onChange={(e) => setScaleRatio(Math.max(1, Number(e.target.value)))}
+                                        className="w-full p-3 border border-gray-300 dark:border-gray-600 dark:bg-dark-bg dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                                    />
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">المسافة على الخريطة (سم)</label>
+                                <input 
+                                    type="number" 
+                                    min="0"
+                                    value={mapDist}
+                                    onChange={(e) => setMapDist(Math.max(0, Number(e.target.value)))}
+                                    className="w-full p-3 border border-gray-300 dark:border-gray-600 dark:bg-dark-bg dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="bg-blue-50 dark:bg-blue-900/30 p-6 rounded-xl flex flex-col justify-center items-center text-center border-2 border-dashed border-blue-200 dark:border-blue-800">
+                            <span className="text-gray-500 dark:text-gray-400 text-sm mb-1">المسافة في الطبيعة</span>
+                            <div className="text-3xl font-bold text-blue-700 dark:text-blue-300 mb-1 dir-ltr">
+                                {realDistKm >= 1 ? `${realDistKm.toFixed(2)} km` : `${realDistMeters.toFixed(0)} m`}
+                            </div>
+                            <span className="text-xs text-blue-400 dark:text-blue-200">
+                                {realDistKm >= 1 ? `أي ${realDistKm} كيلومتر` : `أي ${realDistMeters} متر`}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Three.js Simulation Component ---
+        const ContourSimulation = ({ type, isDark }) => {
+            const mountRef = useRef(null);
+            const [isPlaying, setIsPlaying] = useState(true);
+            const isPlayingRef = useRef(true);
+
+            useEffect(() => {
+                isPlayingRef.current = isPlaying;
+            }, [isPlaying]);
+
+            useEffect(() => {
+                if (!mountRef.current) return;
+
+                // Create Scene
+                const scene = new THREE.Scene();
+                const bgCol = isDark ? 0x0f172a : 0xf3f4f6;
+                scene.background = new THREE.Color(bgCol); 
+                scene.fog = new THREE.Fog(bgCol, 20, 100);
+
+                const camera = new THREE.PerspectiveCamera(45, mountRef.current.clientWidth / mountRef.current.clientHeight, 0.1, 1000);
+                camera.position.set(0, 35, 35);
+                camera.lookAt(0, 0, 0);
+
+                const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(mountRef.current.clientWidth, mountRef.current.clientHeight);
+                renderer.shadowMap.enabled = true;
+                renderer.setPixelRatio(window.devicePixelRatio); // Sharpness fix
+                
+                // Clear and mount
+                mountRef.current.innerHTML = ''; 
+                mountRef.current.appendChild(renderer.domElement);
+
+                const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+                scene.add(ambientLight);
+                const dirLight = new THREE.DirectionalLight(0xffffff, 0.7);
+                dirLight.position.set(15, 20, 10);
+                dirLight.castShadow = true;
+                scene.add(dirLight);
+
+                const gridColor = isDark ? 0x334155 : 0xccd5ae;
+                const gridColor2 = isDark ? 0x1e293b : 0xe5e7eb;
+                const gridHelper = new THREE.GridHelper(40, 40, gridColor, gridColor2);
+                scene.add(gridHelper);
+
+                const geometry = new THREE.PlaneGeometry(30, 30, 60, 60);
+                const count = geometry.attributes.position.count;
+                
+                const getZ = (x, y, type) => {
+                    const r = Math.sqrt(x*x + y*y);
+                    switch(type) {
+                        case 'hill': return 12 * Math.exp(-r*r/60);
+                        case 'basin': return 10 - (10 * Math.exp(-r*r/80));
+                        case 'plateau': return 9 * (1 / (1 + Math.exp((r - 8)*1.5)));
+                        case 'saddle': return (x*x)/25 - (y*y)/25 + 5;
+                        case 'valley': return Math.abs(x*0.8) + y/4 + 2; 
+                        default: return 0;
+                    }
+                };
+
+                for (let i = 0; i < count; i++) {
+                    const x = geometry.attributes.position.getX(i);
+                    const y = geometry.attributes.position.getY(i); 
+                    let z = getZ(x, y, type);
+                    if (type === 'basin' && z < 0) z = 0;
+                    if (type === 'saddle') { if (z < 0) z = 0; if (z > 12) z = 12; }
+                    geometry.attributes.position.setZ(i, z);
+                }
+                
+                geometry.computeVertexNormals();
+
+                const material = new THREE.MeshPhongMaterial({ 
+                    color: 0x4ade80, 
+                    side: THREE.DoubleSide,
+                    shininess: 10,
+                    flatShading: true
+                });
+                
+                const terrain = new THREE.Mesh(geometry, material);
+                terrain.rotation.x = -Math.PI / 2;
+                terrain.receiveShadow = true;
+                scene.add(terrain);
+
+                const contourGroup = new THREE.Group();
+                const numSlices = 6;
+                const maxH = 10;
+                
+                for(let i = 1; i <= numSlices; i++) {
+                    const h = (maxH / numSlices) * i;
+                    if (type === 'basin' && i > 5) continue; 
+                    if (type === 'saddle' && (h < 2 || h > 10)) continue;
+
+                    const planeGeo = new THREE.PlaneGeometry(30, 30);
+                    const planeMat = new THREE.MeshBasicMaterial({
+                        color: 0x3b82f6, 
+                        transparent: true,
+                        opacity: 0.2,
+                        side: THREE.DoubleSide
+                    });
+                    const plane = new THREE.Mesh(planeGeo, planeMat);
+                    plane.rotation.x = -Math.PI / 2;
+                    
+                    let zPos = h;
+                    if (type === 'basin') zPos = h + 1;
+
+                    plane.position.y = zPos;
+                    contourGroup.add(plane);
+
+                    const edges = new THREE.EdgesGeometry(planeGeo);
+                    const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial( { color: 0xbfdbfe, transparent: true, opacity: 0.3 } ) );
+                    line.rotation.x = -Math.PI / 2;
+                    line.position.y = zPos;
+                    contourGroup.add(line);
+                }
+                scene.add(contourGroup);
+
+                let animationId;
+                const animate = () => {
+                    animationId = requestAnimationFrame(animate);
+                    if (isPlayingRef.current) {
+                        terrain.rotation.z += 0.002;
+                    }
+                    renderer.render(scene, camera);
+                };
+                animate();
+
+                const handleResize = () => {
+                    if (mountRef.current) {
+                        const width = mountRef.current.clientWidth;
+                        const height = mountRef.current.clientHeight;
+                        renderer.setSize(width, height);
+                        camera.aspect = width / height;
+                        camera.updateProjectionMatrix();
+                    }
+                };
+                window.addEventListener('resize', handleResize);
+
+                // --- Improved Cleanup ---
+                return () => {
+                    window.removeEventListener('resize', handleResize);
+                    cancelAnimationFrame(animationId);
+                    
+                    // Clean DOM
+                    if (mountRef.current && renderer.domElement) {
+                        mountRef.current.removeChild(renderer.domElement);
+                    }
+                    
+                    // Dispose Three.js Resources
+                    geometry.dispose();
+                    material.dispose();
+                    renderer.dispose();
+                };
+
+            }, [type, isDark]);
+
+            return (
+                <div className="relative group">
+                    <div ref={mountRef} className="canvas-container transition-all-300" />
+                    <button 
+                        onClick={() => setIsPlaying(!isPlaying)}
+                        className="absolute bottom-4 left-4 bg-white/90 dark:bg-gray-800/90 text-slate-700 dark:text-white p-3 rounded-full shadow-lg hover:scale-110 transition-all z-10"
+                        title={isPlaying ? "إيقاف مؤقت" : "تشغيل"}
+                    >
+                        {isPlaying ? 
+                            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg> : 
+                            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        }
+                    </button>
+                </div>
+            );
+        };
+
+        // --- Main App Component ---
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('intro');
+            const [simType, setSimType] = useState('hill');
+            const [quizAnswers, setQuizAnswers] = useState({});
+            const [showResults, setShowResults] = useState(false);
+            
+            // Theme state with local storage
+            const [darkMode, setDarkMode] = useState(() => {
+                // Check local storage or system preference on initial load
+                if (typeof window !== 'undefined') {
+                    const saved = localStorage.getItem('theme');
+                    if (saved) return saved === 'dark';
+                    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+                }
+                return false;
+            });
+            
+            const [showConfetti, setShowConfetti] = useState(false);
+
+            useEffect(() => {
+                if (darkMode) {
+                    document.documentElement.classList.add('dark');
+                    localStorage.setItem('theme', 'dark');
+                } else {
+                    document.documentElement.classList.remove('dark');
+                    localStorage.setItem('theme', 'light');
+                }
+            }, [darkMode]);
+
+            const toggleTheme = () => setDarkMode(!darkMode);
+
+            const handleQuizSelect = (qIndex, optionIndex) => {
+                setQuizAnswers({...quizAnswers, [qIndex]: optionIndex});
+            };
+
+            const calculateScore = () => {
+                let score = 0;
+                quizQuestions.forEach((q, i) => {
+                    if (quizAnswers[i] === q.correct) score++;
+                });
+                return score;
+            };
+
+            const handleShowResults = () => {
+                setShowResults(true);
+                if (calculateScore() === quizQuestions.length) {
+                    setShowConfetti(true);
+                    setTimeout(() => setShowConfetti(false), 5000);
+                }
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col font-cairo transition-colors duration-300 bg-gray-50 dark:bg-dark-bg">
+                    {showConfetti && <Confetti />}
+
+                    {/* Navbar */}
+                    <nav className="bg-white/80 dark:bg-dark-card/80 backdrop-blur-md sticky top-0 z-50 border-b border-gray-200 dark:border-gray-700 shadow-sm transition-colors duration-300">
+                        <div className="max-w-6xl mx-auto px-4">
+                            <div className="flex justify-between items-center h-16">
+                                <div className="font-bold text-lg md:text-xl flex items-center gap-3 text-slate-800 dark:text-white cursor-pointer" onClick={() => setActiveTab('intro')}>
+                                    <div className="bg-blue-600 p-2 rounded-lg text-white shadow-blue-500/30 shadow-lg">
+                                        <Icons.Map />
+                                    </div>
+                                    <span className="hidden md:block">الجيولوجيا العملية: الخرائط الطبوغرافية</span>
+                                    <span className="md:hidden text-base">الخرائط الطبوغرافية</span>
+                                </div>
+                                
+                                <div className="flex items-center gap-3">
+                                    {/* Theme Toggle */}
+                                    <button 
+                                        onClick={toggleTheme} 
+                                        className="p-2 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-yellow-400 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                                        aria-label="Toggle Dark Mode"
+                                    >
+                                        {darkMode ? <Icons.Sun /> : <Icons.Moon />}
+                                    </button>
+
+                                    {/* Desktop Nav */}
+                                    <div className="hidden md:flex space-x-reverse space-x-1 bg-gray-100 dark:bg-gray-800 p-1 rounded-xl">
+                                        {[
+                                            {id: 'intro', label: 'المفاهيم'},
+                                            {id: 'scales', label: 'المقياس'},
+                                            {id: 'tools', label: 'الأدوات'},
+                                            {id: 'simulation', label: 'المحاكاة'},
+                                            {id: 'quiz', label: 'اختبر نفسك'}
+                                        ].map(item => (
+                                            <button
+                                                key={item.id}
+                                                onClick={() => setActiveTab(item.id)}
+                                                className={`px-4 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
+                                                    activeTab === item.id 
+                                                    ? 'bg-white dark:bg-dark-card text-blue-600 dark:text-blue-400 shadow-sm' 
+                                                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                                }`}
+                                            >
+                                                {item.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        {/* Mobile Nav (Scrollable) */}
+                        <div className="md:hidden overflow-x-auto pb-2 scrollbar-hide border-t border-gray-100 dark:border-gray-800 bg-white dark:bg-dark-card">
+                             <div className="flex justify-around min-w-[320px] px-2 pt-2">
+                                {[
+                                    {id: 'intro', label: 'الشرح', icon: Icons.Book},
+                                    {id: 'scales', label: 'المقياس', icon: Icons.Scale},
+                                    {id: 'tools', label: 'الأدوات', icon: Icons.Tool},
+                                    {id: 'simulation', label: 'المحاكاة', icon: Icons.Mountain},
+                                    {id: 'quiz', label: 'الاختبار', icon: Icons.Check}
+                                ].map((item) => (
+                                     <button 
+                                        key={item.id}
+                                        onClick={() => setActiveTab(item.id)} 
+                                        className={`flex flex-col items-center justify-center min-w-[65px] p-2 rounded-xl transition-all ${
+                                            activeTab === item.id 
+                                            ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20' 
+                                            : 'text-gray-400 dark:text-gray-500'
+                                        }`}
+                                    >
+                                        <item.icon />
+                                        <span className="mt-1 text-[10px] font-bold">{item.label}</span>
+                                    </button>
+                                ))}
+                             </div>
+                        </div>
+                    </nav>
+
+                    <main className="max-w-5xl mx-auto p-4 md:p-8 space-y-8 flex-grow w-full">
+                        
+                        {/* Intro Section */}
+                        {activeTab === 'intro' && (
+                            <div className="space-y-6 animate-fade-up">
+                                <div className="bg-white dark:bg-dark-card rounded-3xl p-6 md:p-8 shadow-sm border border-gray-100 dark:border-gray-700">
+                                    <h2 className="text-2xl md:text-3xl font-bold text-gray-800 dark:text-white mb-6 flex items-center gap-3">
+                                        <span className="w-1.5 h-8 bg-blue-500 rounded-full block"></span>
+                                        مقدمة في الخرائط
+                                    </h2>
+                                    <div className="prose prose-lg dark:prose-invert text-gray-600 dark:text-gray-300 max-w-none leading-loose">
+                                        <p>
+                                            <strong className="text-blue-700 dark:text-blue-400">الخريطة:</strong> هي تمثيل مصغر لسطح الأرض أو جزء منه على سطح مستوٍ (الورقة)، باستخدام مقياس رسم معين ومسقط محدد ورموز اصطلاحية.
+                                        </p>
+                                        <div className="my-6 bg-blue-50 dark:bg-blue-900/20 p-6 rounded-2xl border border-blue-100 dark:border-blue-800/50 flex gap-4 items-start transform hover:scale-[1.01] transition-transform">
+                                            <div className="bg-blue-600 text-white p-2 rounded-xl mt-1 shrink-0 shadow-lg shadow-blue-500/20"><Icons.Map /></div>
+                                            <div>
+                                                <h3 className="text-xl font-bold text-blue-900 dark:text-blue-300 mb-2">ما هي الخريطة الطوبوغرافية؟</h3>
+                                                <p>هي الخريطة التي تهتم بتوضيح <strong>تضاريس</strong> سطح الأرض. نستخدم <span className="font-bold text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">خطوط الكنتور</span> لتمثيل الارتفاعات.</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="grid md:grid-cols-2 gap-6">
+                                    <div className="bg-white dark:bg-dark-card rounded-3xl p-6 shadow-sm border border-gray-100 dark:border-gray-700 hover:shadow-lg transition-all">
+                                        <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4 border-b dark:border-gray-700 pb-2">تعريف خط الكنتور</h3>
+                                        <ul className="space-y-4 text-gray-600 dark:text-gray-300">
+                                            <li className="flex items-start gap-3">
+                                                <span className="bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300 rounded-lg w-6 h-6 flex items-center justify-center text-sm font-bold shrink-0">1</span>
+                                                <span>خط وهمي يمر بجميع النقاط المتساوية في الارتفاع.</span>
+                                            </li>
+                                            <li className="flex items-start gap-3">
+                                                <span className="bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300 rounded-lg w-6 h-6 flex items-center justify-center text-sm font-bold shrink-0">2</span>
+                                                <span>ينتج من تقاطع مستوى أفقي تخيلي مع سطح الأرض.</span>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                    <div className="bg-white dark:bg-dark-card rounded-3xl p-6 shadow-sm border border-gray-100 dark:border-gray-700 hover:shadow-lg transition-all">
+                                        <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-4 border-b dark:border-gray-700 pb-2">خصائص خطوط الكنتور</h3>
+                                        <ul className="space-y-4 text-gray-600 dark:text-gray-300">
+                                            <li className="flex items-start gap-3">
+                                                <span className="text-green-500 font-bold bg-green-100 dark:bg-green-900/30 rounded-full p-0.5">✓</span>
+                                                <span>لا تتقاطع مع بعضها البعض أبداً (إلا في حالات نادرة جداً).</span>
+                                            </li>
+                                            <li className="flex items-start gap-3">
+                                                <span className="text-green-500 font-bold bg-green-100 dark:bg-green-900/30 rounded-full p-0.5">✓</span>
+                                                <span>تقارب الخطوط = انحدار شديد | تباعد الخطوط = انحدار خفيف.</span>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Scale Section */}
+                        {activeTab === 'scales' && (
+                            <div className="space-y-8 animate-fade-up">
+                                <div className="text-center mb-6">
+                                    <h2 className="text-3xl font-bold text-gray-800 dark:text-white mb-2">مقياس الرسم</h2>
+                                    <p className="text-gray-500 dark:text-gray-400">النسبة بين الأبعاد على الخريطة وما يقابلها في الطبيعة</p>
+                                </div>
+
+                                <div className="grid md:grid-cols-3 gap-6">
+                                    {[
+                                        {id:1, title: 'المقياس الكسري', ex: '1:50000', col: 'purple'},
+                                        {id:2, title: 'المقياس الخطي', ex: 'رسم بياني', col: 'blue'},
+                                        {id:3, title: 'المقياس الكتابي', ex: '"كل 1 سم = 1 كم"', col: 'green'}
+                                    ].map((s) => (
+                                        <div key={s.id} className="bg-white dark:bg-dark-card p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 hover:-translate-y-1 transition-transform duration-300">
+                                            <div className={`bg-${s.col}-100 dark:bg-${s.col}-900/30 text-${s.col}-600 dark:text-${s.col}-400 w-12 h-12 rounded-2xl flex items-center justify-center mb-4 text-xl font-bold`}>{s.id}</div>
+                                            <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-2">{s.title}</h3>
+                                            <div className="bg-gray-50 dark:bg-dark-bg p-3 rounded-xl text-center text-sm font-mono text-gray-600 dark:text-gray-300">{s.ex}</div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <ScaleCalculator />
+                            </div>
+                        )}
+
+                        {/* Tools Section */}
+                        {activeTab === 'tools' && (
+                            <div className="animate-fade-up">
+                                <div className="text-center mb-8">
+                                    <h2 className="text-3xl font-bold text-gray-800 dark:text-white mb-2">الأدوات اللازمة</h2>
+                                    <p className="text-gray-500 dark:text-gray-400">تأكد من وجود هذه الأدوات معك في كل حصة عملية</p>
+                                </div>
+                                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
+                                    {toolsData.map((tool, idx) => (
+                                        <div key={idx} className="bg-white dark:bg-dark-card p-5 rounded-3xl shadow-sm hover:shadow-lg transition-all border border-gray-100 dark:border-gray-700 group flex flex-col items-center text-center">
+                                            <div className="text-4xl bg-gray-50 dark:bg-dark-bg w-16 h-16 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform mb-3">
+                                                {tool.icon}
+                                            </div>
+                                            <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-1">{tool.name}</h3>
+                                            <p className="text-gray-500 dark:text-gray-400 text-xs leading-relaxed">{tool.desc}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Simulation Section */}
+                        {activeTab === 'simulation' && (
+                            <div className="space-y-8 animate-fade-up">
+                                <div className="bg-white dark:bg-dark-card p-6 md:p-8 rounded-3xl shadow-sm border border-gray-200 dark:border-gray-700">
+                                    <div className="text-center mb-8">
+                                        <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-2">محاكاة التضاريس والكنتور</h2>
+                                        <p className="text-gray-600 dark:text-gray-400 text-sm md:text-base">
+                                            قارن بين <span className="text-blue-600 dark:text-blue-400 font-bold">المجسم (3D)</span> و <span className="text-gray-700 dark:text-gray-300 font-bold">الخريطة (2D)</span>.
+                                        </p>
+                                    </div>
+                                    
+                                    {/* Selectors */}
+                                    <div className="flex flex-wrap justify-center gap-3 mb-8">
+                                        {Object.keys(shapesInfo).map((key) => (
+                                            <button
+                                                key={key}
+                                                onClick={() => setSimType(key)}
+                                                className={`px-4 py-2 md:px-6 md:py-3 rounded-xl text-sm font-bold transition-all shadow-sm flex items-center gap-2 ${
+                                                    simType === key 
+                                                    ? 'bg-blue-600 text-white shadow-blue-500/30 scale-105' 
+                                                    : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                                                }`}
+                                            >
+                                                <span>{key === 'hill' ? '⛰️' : key === 'basin' ? '🥣' : key === 'plateau' ? '🏗️' : key === 'saddle' ? '🐴' : '🌊'}</span>
+                                                <span className="hidden md:inline">{shapesInfo[key].title.split('(')[0]}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    <div className="grid lg:grid-cols-12 gap-6">
+                                        <div className="lg:col-span-8 bg-gray-50 dark:bg-dark-bg rounded-3xl p-1 relative overflow-hidden border border-gray-200 dark:border-gray-700 shadow-inner min-h-[300px]">
+                                            <ContourSimulation type={simType} isDark={darkMode} />
+                                        </div>
+                                        
+                                        <div className="lg:col-span-4 flex flex-col gap-4">
+                                            <div className="bg-blue-50 dark:bg-blue-900/20 p-6 rounded-3xl border border-blue-100 dark:border-blue-800/50">
+                                                <h3 className="text-xl font-bold text-blue-900 dark:text-blue-300 mb-2">{shapesInfo[simType].title}</h3>
+                                                <p className="text-blue-800 dark:text-blue-200 text-sm leading-relaxed mb-4 opacity-90">
+                                                    {shapesInfo[simType].desc}
+                                                </p>
+                                                <div className="text-xs text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/40 p-3 rounded-xl">
+                                                    <strong>المميزات:</strong> {shapesInfo[simType].details}
+                                                </div>
+                                            </div>
+                                            
+                                            <div className="bg-white dark:bg-dark-card p-4 rounded-3xl border border-gray-200 dark:border-gray-700 flex items-center justify-center shadow-sm relative overflow-hidden min-h-[200px]">
+                                                <p className="absolute top-3 right-3 text-xs font-bold text-gray-400">الخريطة (2D)</p>
+                                                <svg width="150" height="150" viewBox="0 0 100 100">
+                                                    {simType === 'hill' && (
+                                                        <>
+                                                            {[35, 25, 15, 5].map(r => <circle key={r} cx="50" cy="50" r={r} className="contour-line" />)}
+                                                            <text x="50" y="50" textAnchor="middle" dy="2" fontSize="6" className="fill-gray-600 dark:fill-gray-400">800</text>
+                                                        </>
+                                                    )}
+                                                    {simType === 'basin' && (
+                                                        <>
+                                                            {[35, 25, 15].map(r => <circle key={r} cx="50" cy="50" r={r} className="contour-line" />)}
+                                                            {[0, 45, 90, 135, 180, 225, 270, 315].map(deg => (
+                                                                <line key={deg} x1="50" y1="25" x2="50" y2="28" stroke="currentColor" className="text-slate-700 dark:text-slate-400" strokeWidth="1" transform={`rotate(${deg} 50 50)`} />
+                                                            ))}
+                                                            <text x="50" y="50" textAnchor="middle" dy="2" fontSize="6" className="fill-gray-600 dark:fill-gray-400">400</text>
+                                                        </>
+                                                    )}
+                                                    {simType === 'plateau' && (
+                                                        <>
+                                                            {[20, 15, 10].map((r, i) => <rect key={i} x={25-i*2.5} y={25-i*2.5} width={50+i*5} height={50+i*5} rx={10} className="contour-line" />)}
+                                                            <text x="50" y="50" textAnchor="middle" dy="2" fontSize="6" className="fill-gray-600 dark:fill-gray-400">مستوية</text>
+                                                        </>
+                                                    )}
+                                                    {simType === 'saddle' && (
+                                                        <>
+                                                            <circle cx="25" cy="50" r="15" className="contour-line" />
+                                                            <circle cx="75" cy="50" r="15" className="contour-line" />
+                                                            <ellipse cx="50" cy="50" rx="45" ry="30" className="contour-line" />
+                                                            <text x="50" y="50" textAnchor="middle" dy="2" fontSize="6" className="fill-gray-600 dark:fill-gray-400">سرج</text>
+                                                        </>
+                                                    )}
+                                                    {simType === 'valley' && (
+                                                        <>
+                                                            {[20, 40, 60].map(y => <path key={y} d={`M10 ${y} L50 ${y+30} L90 ${y}`} className="contour-line" />)}
+                                                            <line x1="50" y1="50" x2="50" y2="85" stroke="#3b82f6" strokeWidth="1" strokeDasharray="2,1" />
+                                                            <text x="50" y="40" textAnchor="middle" fontSize="6" className="fill-gray-600 dark:fill-gray-400">V shape</text>
+                                                        </>
+                                                    )}
+                                                </svg>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Quiz Section */}
+                        {activeTab === 'quiz' && (
+                            <div className="animate-fade-up max-w-2xl mx-auto">
+                                <div className="bg-white dark:bg-dark-card rounded-3xl p-8 shadow-sm border border-gray-200 dark:border-gray-700 relative overflow-hidden">
+                                    <h2 className="text-2xl font-bold text-gray-800 dark:text-white mb-8 text-center flex items-center justify-center gap-2">
+                                        <Icons.Check />
+                                        اختبر معلوماتك
+                                    </h2>
+                                    
+                                    <div className="space-y-6">
+                                        {quizQuestions.map((q, idx) => (
+                                            <div key={idx} className="space-y-3">
+                                                <p className="font-bold text-gray-800 dark:text-white text-lg flex gap-2">
+                                                    <span className="bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 w-8 h-8 rounded-full flex items-center justify-center text-sm shrink-0">{idx + 1}</span>
+                                                    {q.q}
+                                                </p>
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pr-10">
+                                                    {q.options.map((opt, optIdx) => (
+                                                        <button
+                                                            key={optIdx}
+                                                            onClick={() => !showResults && handleQuizSelect(idx, optIdx)}
+                                                            disabled={showResults}
+                                                            className={`p-4 rounded-2xl text-right text-sm font-medium transition-all border-2 ${
+                                                                showResults
+                                                                    ? optIdx === q.correct
+                                                                        ? 'bg-green-50 dark:bg-green-900/30 border-green-500 text-green-700 dark:text-green-400'
+                                                                        : quizAnswers[idx] === optIdx
+                                                                            ? 'bg-red-50 dark:bg-red-900/30 border-red-500 text-red-700 dark:text-red-400'
+                                                                            : 'bg-gray-50 dark:bg-gray-800 border-transparent text-gray-400 dark:text-gray-600 opacity-50'
+                                                                    : quizAnswers[idx] === optIdx
+                                                                        ? 'bg-blue-600 border-blue-600 text-white shadow-lg scale-[1.02]'
+                                                                        : 'bg-white dark:bg-dark-bg border-gray-100 dark:border-gray-700 hover:border-blue-200 dark:hover:border-blue-700 text-gray-600 dark:text-gray-300'
+                                                            }`}
+                                                        >
+                                                            {opt}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="mt-10 pt-8 border-t border-gray-100 dark:border-gray-700 flex flex-col items-center">
+                                        {!showResults ? (
+                                            <button
+                                                onClick={handleShowResults}
+                                                disabled={Object.keys(quizAnswers).length < quizQuestions.length}
+                                                className={`px-10 py-4 rounded-2xl font-bold text-lg shadow-lg transition-all transform ${
+                                                    Object.keys(quizAnswers).length < quizQuestions.length
+                                                    ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-500 cursor-not-allowed'
+                                                    : 'bg-gradient-to-r from-blue-600 to-blue-700 text-white hover:scale-105 hover:shadow-xl hover:shadow-blue-500/30'
+                                                }`}
+                                            >
+                                                إظهار النتيجة
+                                            </button>
+                                        ) : (
+                                            <div className="text-center animate-pop w-full bg-gray-50 dark:bg-dark-bg p-6 rounded-2xl">
+                                                <p className="text-gray-500 dark:text-gray-400 mb-2 font-medium">نتيجتك النهائية</p>
+                                                <div className={`text-5xl font-bold mb-4 ${
+                                                    calculateScore() === quizQuestions.length ? 'text-green-500' : 'text-blue-900 dark:text-blue-400'
+                                                }`}>
+                                                    {calculateScore()} <span className="text-2xl text-gray-400">/ {quizQuestions.length}</span>
+                                                </div>
+                                                
+                                                {calculateScore() === quizQuestions.length && (
+                                                    <div className="mb-4 text-green-600 dark:text-green-400 font-bold animate-pulse">ممتاز! إجاباتك كاملة وصحيحة 🎉</div>
+                                                )}
+
+                                                <button
+                                                    onClick={() => {
+                                                        setShowResults(false);
+                                                        setQuizAnswers({});
+                                                        setShowConfetti(false);
+                                                    }}
+                                                    className="text-blue-600 dark:text-blue-400 underline hover:text-blue-800 dark:hover:text-blue-300 font-medium"
+                                                >
+                                                    إعادة الاختبار
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Developer Footer */}
+                    <footer className="bg-white dark:bg-dark-card border-t border-gray-200 dark:border-gray-800 py-10 mt-auto transition-colors duration-300">
+                        <div className="container mx-auto px-4 max-w-4xl text-center">
+                            <div className="mb-6">
+                                <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-2">عن هذا العمل</h3>
+                                <p className="text-gray-600 dark:text-gray-400 leading-relaxed text-sm md:text-base">
+                                    تم تطوير هذا الموقع التفاعلي بواسطة المهندس/ <span className="text-blue-600 dark:text-blue-400 font-bold">إسماعيل سيد</span>، 
+                                    بهدف تيسير العملية التعليمية وجعلها أكثر متعة وفائدة لأكبر قدر من الطلاب.
+                                </p>
+                            </div>
+                            
+                            <div className="bg-blue-50 dark:bg-blue-900/10 p-4 rounded-2xl inline-block mx-auto border border-blue-100 dark:border-blue-800/30">
+                                <div className="flex items-center justify-center gap-2 text-blue-800 dark:text-blue-300 font-medium text-sm">
+                                    <Icons.Heart />
+                                    <span>كل ما أرجوه هو دعوة صادقة لي بالتوفيق والتيسير في حياتي</span>
+                                </div>
+                            </div>
+
+                            <div className="mt-8 text-xs text-gray-400 dark:text-gray-600">
+                                © {new Date().getFullYear()} جميع الحقوق محفوظة
+                            </div>
+                        </div>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
